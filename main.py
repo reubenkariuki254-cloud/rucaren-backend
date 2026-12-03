@@ -26,6 +26,12 @@ account_balances: Dict[str, dict] = {
     "pro": {"balance": 0.0, "equity": 0.0, "last_seen": 0}
 }
 
+# Live symbol lists reported by each MT5 account ("syntx" vs "pro")
+account_symbols: Dict[str, List[str]] = {
+    "syntx": [],
+    "pro": []
+}
+
 command_queues: Dict[str, List[dict]] = {
     "syntx": [],
     "pro": []
@@ -52,6 +58,7 @@ class EAHeartbeat(BaseModel):
     balance: float
     equity: float
     secret: str
+    symbols: Optional[List[str]] = None
 
 class EAConfirmation(BaseModel):
     command_id: str
@@ -81,6 +88,17 @@ async def get_balance(type: str = "syntx"):
         "success": True,
         "balance": account_balances[acc]["balance"],
         "equity": account_balances[acc]["equity"]
+    }
+
+@app.get("/symbols")
+async def get_symbols(type: str = "syntx"):
+    acc = type.lower()
+    if acc not in account_symbols:
+        acc = "syntx"
+    return {
+        "success": True,
+        "accountType": acc,
+        "symbols": account_symbols[acc]
     }
 
 @app.post("/order")
@@ -144,6 +162,12 @@ async def ea_sync(hb: EAHeartbeat):
     account_balances[acc]["balance"] = hb.balance
     account_balances[acc]["equity"] = hb.equity
     account_balances[acc]["last_seen"] = time.time()
+
+    # Save the latest symbol list from this MT5 terminal if provided
+    if hb.symbols is not None:
+        cleaned = [s.strip() for s in hb.symbols if s and s.strip()]
+        if cleaned:
+            account_symbols[acc] = cleaned
 
     # Pop the oldest pending command for this MT5 terminal
     next_cmd = command_queues[acc].pop(0) if command_queues[acc] else {"action": "NONE"}
